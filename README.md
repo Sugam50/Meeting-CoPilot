@@ -10,7 +10,7 @@ Work in progress.
 
 - [x] FastAPI service with Postgres + pgvector
 - [x] Transcription with Whisper, with segment timestamps
-- [ ] Chunking and embeddings in pgvector
+- [x] Chunking and embeddings in pgvector
 - [ ] Question answering with timestamp citations
 - [ ] Action-item agent with tool calling
 - [ ] Evaluation harness (retrieval recall@k, answer faithfulness)
@@ -21,7 +21,7 @@ Python, FastAPI, PostgreSQL + pgvector, faster-whisper, Ollama (OpenAI optional)
 
 ## Run locally
 
-Requires Docker, Git LFS and Python 3.12+.
+Requires Docker, Git LFS, Ollama and Python 3.12+.
 
 ```bash
 # 1. Start Postgres with pgvector
@@ -36,7 +36,10 @@ pip install -r requirements.txt
 git lfs install
 git clone https://huggingface.co/Systran/faster-whisper-base
 
-# 4. Start the API
+# 4. Pull the embedding model (Ollama must be running: `ollama serve`)
+ollama pull nomic-embed-text
+
+# 5. Start the API
 uvicorn main:app --reload
 ```
 
@@ -49,11 +52,11 @@ curl localhost:8000/health
 # {"Status":"ok"}
 ```
 
-Upload a recording (audio or video) to transcribe it and store its segments:
+Upload a recording (audio or video). It is transcribed, split into ~45-second chunks, embedded with `nomic-embed-text`, and stored in one transaction:
 
 ```bash
 curl -F "file=@demo.mp4" localhost:8000/meetings
-# {"meeting_id":"...","segments":50}
+# {"meeting_id":"...","segments":50,"chunks":8}
 ```
 
 ## Configuration
@@ -62,3 +65,4 @@ curl -F "file=@demo.mp4" localhost:8000/meetings
 |---|---|
 | `DB_URL` | `postgresql://user:password@localhost:5432/mydb` |
 | `DB_PORT` | `5432` (host port for Docker Postgres; change if 5432 is taken, and update `DB_URL` to match) |
+| `OLLAMA_URL` | `http://localhost:11434` |

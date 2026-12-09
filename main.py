@@ -1,9 +1,8 @@
 from fastapi import FastAPI, UploadFile
-import psycopg
-import os
-import tempfile
-import shutil
-import transcribe
+import psycopg, os, transcribe, tempfile, shutil
+from pgvector.psycopg import register_vector
+from pgvector import Vector
+import chunking, embeddings
 
 DATABASE_URL = os.getenv("DB_URL", "postgresql://user:password@localhost:5432/mydb")
 
@@ -32,17 +31,24 @@ def health():
         conn.execute('SELECT 1')
     return { 'Status': 'ok'}
 
-def save_meeting(title, segments):
-    with psycopg.connect(DATABASE_URL) as conn:
-        meeting_id = conn.execute(
-            "INSERT INTO MEETINGS (title) values (%s) RETURNING id", (title,)
-        ).fetchone()[0]
-        with conn.cursor() as cur:
-            cur.executemany(
-                "INSERT into segments (meeting_id, start_sec, end_sec, meeting_text) values (%s, %s, %s, %s)",
-                [(meeting_id, s['start'], s['end'], s['text']) for s in segments],
-            )
+def save_meeting(conn, title, segments):
+    meeting_id = conn.execute(
+        "INSERT INTO MEETINGS (title) values (%s) RETURNING id", (title,)
+    ).fetchone()[0]
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT into segments (meeting_id, start_sec, end_sec, meeting_text) values (%s, %s, %s, %s)",
+            [(meeting_id, s['start'], s['end'], s['text']) for s in segments],
+        )
     return meeting_id
+
+def save_chunks(conn, meeting_id, chunks, vectors):
+    with conn.cursor() as curr:
+        curr.executemany(
+            "INSERT INTO chunks (meeting_id, start_sec, end_sec, chunk_text, embedding) values (%s, %s, %s, %s, %s)",
+            [(meeting_id, c['start'], c['end'], c['text'], Vector(v)) for c,v in zip(chunks, vectors)],
+        )
+
 
 @app.post("/meetings")
 def audio_upload(file: UploadFile):
@@ -52,5 +58,10 @@ def audio_upload(file: UploadFile):
         shutil.copyfileobj(file.file, tmp)
         tmp.close()
         segments = transcribe.transcribe(tmp.name)
-    meeting_id = save_meeting(file.filename, segments)
-    return {"meeting_id": meeting_id, "segments": len(segments)}
+        chunks = chunking.chunking_segments(segments=segments)
+        vectors = embeddings.embed(["search_document: " + c['text'] for c in chunks])
+    with psycopg.connect(DATABASE_URL) as conn:
+        register_vector(conn)
+        meeting_id = save_meeting(conn, file.filename, segments)
+        save_chunks(conn, meeting_id, chunks, vectors)
+    return {"meeting_id": meeting_id, "segments": len(segments), "chunks": len(chunks)}
