@@ -3,6 +3,12 @@ import psycopg, os, transcribe, tempfile, shutil
 from pgvector.psycopg import register_vector
 from pgvector import Vector
 import chunking, embeddings
+import search, answers
+from pydantic import BaseModel
+from uuid import UUID
+
+class AskRequest(BaseModel):
+    question: str
 
 DATABASE_URL = os.getenv("DB_URL", "postgresql://user:password@localhost:5432/mydb")
 
@@ -65,3 +71,9 @@ def audio_upload(file: UploadFile):
         meeting_id = save_meeting(conn, file.filename, segments)
         save_chunks(conn, meeting_id, chunks, vectors)
     return {"meeting_id": meeting_id, "segments": len(segments), "chunks": len(chunks)}
+
+@app.post("/meetings/{meetingId}/ask")
+def ask(meetingId: UUID, body: AskRequest):
+    with psycopg.connect(DATABASE_URL) as conn:
+        hits = search.search(conn, body.question, meeting_id=meetingId)
+    return answers.answer(body.question, hits)

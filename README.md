@@ -11,7 +11,7 @@ Work in progress.
 - [x] FastAPI service with Postgres + pgvector
 - [x] Transcription with Whisper, with segment timestamps
 - [x] Chunking and embeddings in pgvector
-- [ ] Question answering with timestamp citations
+- [x] Question answering with timestamp citations
 - [ ] Action-item agent with tool calling
 - [ ] Evaluation harness (retrieval recall@k, answer faithfulness)
 
@@ -36,8 +36,9 @@ pip install -r requirements.txt
 git lfs install
 git clone https://huggingface.co/Systran/faster-whisper-base
 
-# 4. Pull the embedding model (Ollama must be running: `ollama serve`)
+# 4. Pull the embedding and chat models (Ollama must be running: `ollama serve`)
 ollama pull nomic-embed-text
+ollama pull llama3.2:3b
 
 # 5. Start the API
 uvicorn main:app --reload
@@ -58,6 +59,18 @@ Upload a recording (audio or video). It is transcribed, split into ~45-second ch
 curl -F "file=@demo.mp4" localhost:8000/meetings
 # {"meeting_id":"...","segments":50,"chunks":8}
 ```
+
+Ask a question about that meeting. The question is embedded, the closest chunks within a distance threshold are retrieved, and `llama3.2:3b` answers from those chunks only. Sources come from the retrieved chunks, so every answer carries its timestamps:
+
+```bash
+curl -X POST localhost:8000/meetings/<meeting_id>/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How long does AI analysis take?"}'
+# {"answer":"According to the excerpt [00:45], ...",
+#  "sources":[{"time":"00:45","text":"..."},{"time":"01:46","text":"..."}]}
+```
+
+If nothing in the meeting is close enough to the question, the API answers "I don't know" with no sources and skips the LLM call.
 
 ## Configuration
 
