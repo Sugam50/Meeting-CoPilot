@@ -22,3 +22,15 @@ CREATE TABLE IF NOT EXISTS chunks (
     chunk_text text,
     embedding vector(768)
 );
+
+
+CREATE TABLE IF NOT EXISTS action_items (
+    id uuid PRIMARY KEY default gen_random_uuid(),
+    meeting_id uuid REFERENCES meetings(id) ON DELETE CASCADE,
+    task text NOT NULL,
+    owner text,
+    due_date DATE,
+    source_sec float,
+    created_at TIMESTAMPTZ default now()
+);
+

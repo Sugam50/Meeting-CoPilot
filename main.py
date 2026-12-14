@@ -6,6 +6,8 @@ import chunking, embeddings
 import search, answers
 from pydantic import BaseModel
 from uuid import UUID
+from datetime import date
+import agents
 
 class AskRequest(BaseModel):
     question: str
@@ -55,6 +57,31 @@ def save_chunks(conn, meeting_id, chunks, vectors):
             [(meeting_id, c['start'], c['end'], c['text'], Vector(v)) for c,v in zip(chunks, vectors)],
         )
 
+def save_action_items(conn, meeting_id, calls):
+    seen = set()
+    rows = []
+    for c in calls:
+        if c['function']['name'] != 'create_action_item':
+            continue
+        a = c['function']['arguments']
+        task = (a.get('task') or "").strip()
+        if not task or task.lower() in seen:
+            continue
+        seen.add(task.lower())
+        try:
+            due = date.fromisoformat(a['due_date'])
+        except (KeyError, ValueError, TypeError):
+            due = None
+        try:
+            sec = float(a['source_sec'])
+        except (KeyError, ValueError, TypeError):
+            sec = None
+        rows.append((meeting_id, task, a.get("owner"), due, sec,))
+    conn.cursor().executemany(
+        "INSERT INTO action_items (meeting_id, task, owner, due_date, source_sec) VALUES (%s, %s, %s, %s, %s)",
+        rows,
+    )
+    return len(rows)
 
 @app.post("/meetings")
 def audio_upload(file: UploadFile):
@@ -66,14 +93,29 @@ def audio_upload(file: UploadFile):
         segments = transcribe.transcribe(tmp.name)
         chunks = chunking.chunking_segments(segments=segments)
         vectors = embeddings.embed(["search_document: " + c['text'] for c in chunks])
+    calls = agents.extract(segments)
     with psycopg.connect(DATABASE_URL) as conn:
         register_vector(conn)
         meeting_id = save_meeting(conn, file.filename, segments)
         save_chunks(conn, meeting_id, chunks, vectors)
-    return {"meeting_id": meeting_id, "segments": len(segments), "chunks": len(chunks)}
+        res = save_action_items(conn, meeting_id, calls)
+    return {"meeting_id": meeting_id, "segments": len(segments), "chunks": len(chunks), "action_items": res}
 
 @app.post("/meetings/{meetingId}/ask")
 def ask(meetingId: UUID, body: AskRequest):
     with psycopg.connect(DATABASE_URL) as conn:
         hits = search.search(conn, body.question, meeting_id=meetingId)
     return answers.answer(body.question, hits)
+
+
+@app.get("/meetings/{meetingId}/action-items")
+def list_action_items(meetingId: UUID):
+    with psycopg.connect(DATABASE_URL) as conn:
+        rows = conn.execute(
+            "SELECT task, owner, due_date, source_sec from action_items WHERE meeting_id=%s ORDER BY source_sec",
+            (meetingId, ),
+        ).fetchall()
+    return [
+        {"task": t, "owner": o , "due_date": d, "time": answers.fmt(s) if s is not None else None}
+        for t,o,d,s in rows
+    ]

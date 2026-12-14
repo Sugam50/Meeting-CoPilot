@@ -12,7 +12,7 @@ Work in progress.
 - [x] Transcription with Whisper, with segment timestamps
 - [x] Chunking and embeddings in pgvector
 - [x] Question answering with timestamp citations
-- [ ] Action-item agent with tool calling
+- [x] Action-item agent with tool calling
 - [ ] Evaluation harness (retrieval recall@k, answer faithfulness)
 
 ## Stack
@@ -53,11 +53,11 @@ curl localhost:8000/health
 # {"Status":"ok"}
 ```
 
-Upload a recording (audio or video). It is transcribed, split into ~45-second chunks, embedded with `nomic-embed-text`, and stored in one transaction:
+Upload a recording (audio or video). It is transcribed, split into ~45-second chunks, and embedded with `nomic-embed-text`. `llama3.2:3b` reads the timestamped transcript and calls a `create_action_item` tool once per task. The meeting, segments, chunks and action items are stored in one transaction:
 
 ```bash
 curl -F "file=@demo.mp4" localhost:8000/meetings
-# {"meeting_id":"...","segments":50,"chunks":8}
+# {"meeting_id":"...","segments":50,"chunks":8,"action_items":4}
 ```
 
 Ask a question about that meeting. The question is embedded, the closest chunks within a distance threshold are retrieved, and `llama3.2:3b` answers from those chunks only. Sources come from the retrieved chunks, so every answer carries its timestamps:
@@ -71,6 +71,15 @@ curl -X POST localhost:8000/meetings/<meeting_id>/ask \
 ```
 
 If nothing in the meeting is close enough to the question, the API answers "I don't know" with no sources and skips the LLM call.
+
+List the action items extracted from a meeting, in the order they were said:
+
+```bash
+curl localhost:8000/meetings/<meeting_id>/action-items
+# [{"task":"fix the login bug","owner":"Rahul","due_date":"2026-12-20","time":"00:12"}, ...]
+```
+
+Tool-call arguments from the model are validated before they are saved: duplicate tasks are dropped, and a `due_date` that is not a real `YYYY-MM-DD` date is stored as empty instead of failing the upload.
 
 ## Configuration
 
