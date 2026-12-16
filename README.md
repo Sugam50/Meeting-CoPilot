@@ -2,7 +2,7 @@
 
 Ask questions about your meeting recordings and get answers that cite the exact moment in the meeting.
 
-Meeting Copilot transcribes recordings with Whisper, stores timestamped transcript chunks as embeddings in Postgres (pgvector), and answers questions with retrieval-augmented generation. An agent extracts action items and turns them into calendar or Jira entries, and an evaluation harness tracks retrieval and answer quality.
+Meeting Copilot transcribes recordings with Whisper, stores timestamped transcript chunks as embeddings in Postgres (pgvector), and answers questions with retrieval-augmented generation. An agent extracts action items with tool calling, and an evaluation harness tracks retrieval, answer and action-item quality.
 
 ## Status
 
