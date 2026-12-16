@@ -6,7 +6,7 @@ Meeting Copilot transcribes recordings with Whisper, stores timestamped transcri
 
 ## Status
 
-Work in progress.
+Complete.
 
 - [x] FastAPI service with Postgres + pgvector
 - [x] Transcription with Whisper, with segment timestamps
