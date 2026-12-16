@@ -3,7 +3,7 @@ from pgvector import Vector
 from pgvector.psycopg import register_vector
 import embeddings
 
-MAX_DIST = 0.4
+MAX_DIST = 0.45
 
 def search(conn, question, meeting_id, k = 3):
     register_vector(conn)

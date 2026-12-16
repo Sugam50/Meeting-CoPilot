@@ -13,7 +13,7 @@ Work in progress.
 - [x] Chunking and embeddings in pgvector
 - [x] Question answering with timestamp citations
 - [x] Action-item agent with tool calling
-- [ ] Evaluation harness (retrieval recall@k, answer faithfulness)
+- [x] Evaluation harness (retrieval recall@k, answer faithfulness, action-item extraction)
 
 ## Stack
 
@@ -80,6 +80,28 @@ curl localhost:8000/meetings/<meeting_id>/action-items
 ```
 
 Tool-call arguments from the model are validated before they are saved: duplicate tasks are dropped, and a `due_date` that is not a real `YYYY-MM-DD` date is stored as empty instead of failing the upload.
+
+## Evaluation
+
+`evals.py` measures each stage separately against small hand-labelled sets, so a bad score points at the stage that caused it. It needs the demo recording uploaded once (`curl -F "file=@demo.mp4" localhost:8000/meetings`):
+
+```bash
+python evals.py
+```
+
+| Eval | What it checks | Score |
+|---|---|---|
+| Retrieval recall@3 | For 7 questions, a chunk containing the labelled timestamp is in the top 3 results | 7/7 |
+| No-answer | A question the meeting does not cover retrieves nothing, so `/ask` says "I don't know" | 1/1 |
+| Answer faithfulness | An LLM judge checks that every fact in each answer is stated in the retrieved excerpts | 6/8 |
+| Action items | The extractor returns exactly the labelled number of tasks on 3 short transcripts | 2/3 |
+
+Findings:
+
+- The retrieval distance threshold (`MAX_DIST` in `search.py`) was tuned from these results: correct chunks sit at cosine distance up to 0.43, and an off-topic question's closest chunk is at 0.52, so the threshold is 0.45. It was tuned on the same questions it is scored on, so recall@3 here is optimistic.
+- The judge answers with one sentence of reasoning before its verdict. A one-word YES/NO judge rejected all 7 correct answers. The judge was checked on a planted wrong answer, which it rejects.
+- Of the 2 faithfulness failures, one is a real hallucination (the model invents a third product offering) and one is the 3B judge rejecting a correct answer.
+- `llama3.2:3b` sometimes turns product-demo narration ("the planning manager can review...") into action items. A larger model is the next thing to try.
 
 ## Configuration
 
