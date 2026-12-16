@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile
+from fastapi import FastAPI, UploadFile, HTTPException
 import psycopg, os, transcribe, tempfile, shutil
 from pgvector.psycopg import register_vector
 from pgvector import Vector
@@ -8,13 +8,12 @@ from pydantic import BaseModel
 from uuid import UUID
 from datetime import date
 import agents
+from contextlib import asynccontextmanager
 
 class AskRequest(BaseModel):
     question: str
 
 DATABASE_URL = os.getenv("DB_URL", "postgresql://user:password@localhost:5432/mydb")
-
-app = FastAPI()
 
 def create_db_and_tables():
     with psycopg.connect(DATABASE_URL) as conn:
@@ -24,9 +23,13 @@ def create_db_and_tables():
             text = f.read()
             conn.execute(text)
 
-@app.on_event("startup")
-def on_startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     create_db_and_tables()
+    yield
+
+app = FastAPI(lifespan=lifespan)
+
 
 @app.get("/")
 def read_root():
@@ -90,7 +93,12 @@ def audio_upload(file: UploadFile):
     with tempfile.NamedTemporaryFile(suffix=suffix, delete_on_close=False) as tmp:
         shutil.copyfileobj(file.file, tmp)
         tmp.close()
-        segments = transcribe.transcribe(tmp.name)
+        try:
+            segments = transcribe.transcribe(tmp.name)
+        except Exception:
+            raise HTTPException(400, "Could not read the file as audio or video")
+        if not segments:
+            raise HTTPException(400, "No speech found in the file")
         chunks = chunking.chunking_segments(segments=segments)
         vectors = embeddings.embed(["search_document: " + c['text'] for c in chunks])
     calls = agents.extract(segments)

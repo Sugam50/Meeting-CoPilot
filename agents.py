@@ -32,7 +32,7 @@ SYSTEM = (
 def extract(segments):
     transcript = "\n".join(f"[{s["start"]:.0f}s]  {s['text']}" for s in segments)
     r = requests.post(f"{OLLAMA_URL}/api/chat", json={
-        "model": "llama3.2:3b",
+        "model": "qwen2.5:7b",
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": transcript}

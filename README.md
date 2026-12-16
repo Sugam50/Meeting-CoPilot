@@ -36,9 +36,10 @@ pip install -r requirements.txt
 git lfs install
 git clone https://huggingface.co/Systran/faster-whisper-base
 
-# 4. Pull the embedding and chat models (Ollama must be running: `ollama serve`)
+# 4. Pull the embedding and chat models (~7 GB total; Ollama must be running: `ollama serve`)
 ollama pull nomic-embed-text
 ollama pull llama3.2:3b
+ollama pull qwen2.5:7b
 
 # 5. Start the API
 uvicorn main:app --reload
@@ -53,11 +54,11 @@ curl localhost:8000/health
 # {"Status":"ok"}
 ```
 
-Upload a recording (audio or video). It is transcribed, split into ~45-second chunks, and embedded with `nomic-embed-text`. `llama3.2:3b` reads the timestamped transcript and calls a `create_action_item` tool once per task. The meeting, segments, chunks and action items are stored in one transaction:
+Upload a recording (audio or video). It is transcribed, split into ~45-second chunks, and embedded with `nomic-embed-text`. `qwen2.5:7b` reads the timestamped transcript and calls a `create_action_item` tool once per task. The meeting, segments, chunks and action items are stored in one transaction. A file that cannot be decoded as audio or video, or that has no speech, returns `400` and nothing is stored:
 
 ```bash
 curl -F "file=@demo.mp4" localhost:8000/meetings
-# {"meeting_id":"...","segments":50,"chunks":8,"action_items":4}
+# {"meeting_id":"...","segments":50,"chunks":8,"action_items":0}
 ```
 
 Ask a question about that meeting. The question is embedded, the closest chunks within a distance threshold are retrieved, and `llama3.2:3b` answers from those chunks only. Sources come from the retrieved chunks, so every answer carries its timestamps:
@@ -94,14 +95,14 @@ python evals.py
 | Retrieval recall@3 | For 7 questions, a chunk containing the labelled timestamp is in the top 3 results | 7/7 |
 | No-answer | A question the meeting does not cover retrieves nothing, so `/ask` says "I don't know" | 1/1 |
 | Answer faithfulness | An LLM judge checks that every fact in each answer is stated in the retrieved excerpts | 6/8 |
-| Action items | The extractor returns exactly the labelled number of tasks on 3 short transcripts | 2/3 |
+| Action items | The extractor returns exactly the labelled number of tasks on 3 short transcripts | 3/3 |
 
 Findings:
 
 - The retrieval distance threshold (`MAX_DIST` in `search.py`) was tuned from these results: correct chunks sit at cosine distance up to 0.43, and an off-topic question's closest chunk is at 0.52, so the threshold is 0.45. It was tuned on the same questions it is scored on, so recall@3 here is optimistic.
 - The judge answers with one sentence of reasoning before its verdict. A one-word YES/NO judge rejected all 7 correct answers. The judge was checked on a planted wrong answer, which it rejects.
 - Of the 2 faithfulness failures, one is a real hallucination (the model invents a third product offering) and one is the 3B judge rejecting a correct answer.
-- `llama3.2:3b` sometimes turns product-demo narration ("the planning manager can review...") into action items. A larger model is the next thing to try.
+- Action-item extraction moved from `llama3.2:3b` to `qwen2.5:7b`. The 3B model turned product-demo narration ("the planning manager can review...") into action items: it scored 2/3 here and produced 4 false tasks on the demo recording. `qwen2.5:7b` scores 3/3 and produces none. Answers and the judge still use `llama3.2:3b`.
 
 ## Configuration
 
